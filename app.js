@@ -36,6 +36,24 @@ function avatarClass(index) {
   return AVATAR_CLASSES[index % AVATAR_CLASSES.length];
 }
 
+/**
+ * Safely coerce an appointment's dateTime to an ISO-like string.
+ * Handles Date objects, timestamps (numbers), existing strings, and fallbacks,
+ * so callers can safely use .startsWith(), .slice(), etc.
+ */
+function dateTimeStr(value) {
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 16);
+  }
+  if (typeof value === 'number') {
+    return new Date(value).toISOString().slice(0, 16);
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  return String(value);
+}
+
 const STATUS_PILLS = {
   Admitted:     { cls: 'pill-emerald' },
   Discharged:   { cls: 'pill-slate' },
@@ -192,7 +210,7 @@ function renderOverview() {
 
   // Today's appointments list (right bottom card)
   const today = new Date().toISOString().slice(0, 10);
-  const todays = state.appointments.filter((a) => a.dateTime.startsWith(today));
+  const todays = state.appointments.filter((a) => dateTimeStr(a.dateTime).startsWith(today));
   const list = document.getElementById('today-appointments-list');
   list.innerHTML = todays
     .map(
