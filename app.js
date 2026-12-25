@@ -1,7 +1,10 @@
 /* ==========================================================================
    CarePulse — Dribbble-style Bento Hospital Dashboard
-   Application logic: state, rendering, tab switching, animations, toasts
+   Application logic: state, persistence, rendering, CRUD, search, modals, toasts
    ========================================================================== */
+
+const STORAGE_KEY = 'carepulse.hospital.v1';
+const BED_TOTAL = 120;
 
 /* ---------- State ---------- */
 const state = {
@@ -18,13 +21,22 @@ let admissionsChart = null;
 /* ---------- Helpers ---------- */
 function escapeHtml(text) {
   const div = document.createElement('div');
-  div.textContent = text;
+  div.textContent = text == null ? '' : String(text);
   return div.innerHTML;
 }
 
+function escapeAttr(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 function initials(name) {
-  const parts = name.replace(/^Dr\.\s*/i, '').split(/\s+/).filter(Boolean);
-  return parts.slice(-2).map((p) => p[0]).join('').toUpperCase();
+  const parts = String(name || '').replace(/^Dr\.\s*/i, '').split(/\s+/).filter(Boolean);
+  return parts.slice(-2).map((p) => p[0]).join('').toUpperCase() || '?';
 }
 
 const AVATAR_CLASSES = [
@@ -33,7 +45,13 @@ const AVATAR_CLASSES = [
 ];
 
 function avatarClass(index) {
-  return AVATAR_CLASSES[index % AVATAR_CLASSES.length];
+  return AVATAR_CLASSES[((index % AVATAR_CLASSES.length) + AVATAR_CLASSES.length) % AVATAR_CLASSES.length];
+}
+
+function refreshIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
 }
 
 /**
@@ -52,6 +70,22 @@ function dateTimeStr(value) {
     return value;
   }
   return String(value);
+}
+
+function isValidDate(value) {
+  const d = new Date(value);
+  return !Number.isNaN(d.getTime());
+}
+
+function isToday(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
 }
 
 const STATUS_PILLS = {
@@ -77,16 +111,19 @@ function countUp(el, target, duration = 900) {
   const prev = Number(el.dataset.last || 0);
   if (prev === target) {
     el.textContent = target.toLocaleString();
+    el.dataset.last = target;
     return;
   }
+  const startValue = prev;
   const startTime = performance.now();
   const step = (now) => {
     const t = Math.min((now - startTime) / duration, 1);
     const ease = 1 - Math.pow(1 - t, 3);
-    el.textContent = Math.floor(prev + (target - prev) * ease).toLocaleString();
+    el.textContent = Math.floor(startValue + (target - startValue) * ease).toLocaleString();
     if (t < 1) {
       requestAnimationFrame(step);
     } else {
+      el.textContent = target.toLocaleString();
       el.dataset.last = target;
     }
   };
@@ -129,11 +166,89 @@ function initMockData() {
     { id: 5, patientName: 'Lisa Anderson', doctorName: 'Dr. Grace Park', dateTime: new Date(Date.now() + 86400000).toISOString().slice(0, 16), status: 'Scheduled' },
     { id: 6, patientName: 'Emily Davis', doctorName: 'Dr. Irene Cruz', dateTime: new Date().setHours(11, 30, 0, 0), status: 'Scheduled' },
   ];
+
+  state.ids = { patient: 11, doctor: 11, appointment: 7 };
+}
+
+/* ---------- Persistence (localStorage) ---------- */
+function maxId(items) {
+  return items.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0);
+}
+
+function normalizeIds() {
+  state.ids.patient = Math.max(Number(state.ids.patient) || 1, maxId(state.patients) + 1);
+  state.ids.doctor = Math.max(Number(state.ids.doctor) || 1, maxId(state.doctors) + 1);
+  state.ids.appointment = Math.max(Number(state.ids.appointment) || 1, maxId(state.appointments) + 1);
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        patients: state.patients,
+        doctors: state.doctors,
+        appointments: state.appointments,
+        ids: state.ids,
+      })
+    );
+  } catch (err) {
+    console.warn('CarePulse: unable to save data to localStorage.', err);
+  }
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    if (
+      !data ||
+      !Array.isArray(data.patients) ||
+      !Array.isArray(data.doctors) ||
+      !Array.isArray(data.appointments)
+    ) {
+      return false;
+    }
+    state.patients = data.patients;
+    state.doctors = data.doctors;
+    state.appointments = data.appointments;
+    if (data.ids && typeof data.ids === 'object') {
+      state.ids = {
+        patient: Number(data.ids.patient) || 1,
+        doctor: Number(data.ids.doctor) || 1,
+        appointment: Number(data.ids.appointment) || 1,
+      };
+    }
+    return true;
+  } catch (err) {
+    console.warn('CarePulse: saved data is invalid, loading demo data instead.', err);
+    return false;
+  }
+}
+
+function resetDemoData() {
+  if (!confirm('Reset all data to the default demo records? This cannot be undone.')) return;
+  initMockData();
+  normalizeIds();
+  state.search = '';
+  ['nav-search', 'patient-search'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const filter = document.getElementById('patient-status-filter');
+  if (filter) filter.value = 'all';
+  closeAllModals();
+  saveState();
+  showToast('Demo data restored to defaults.', 'info');
+  renderActive();
 }
 
 /* ---------- Chart.js: Patient Admissions (coral-orange + charcoal-black bars) ---------- */
 function initChart() {
-  const ctx = document.getElementById('admissions-chart').getContext('2d');
+  const canvas = document.getElementById('admissions-chart');
+  if (!canvas || typeof window.Chart === 'undefined') return;
+  const ctx = canvas.getContext('2d');
   const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const data = [12, 19, 15, 25, 22, 30, 28];
 
@@ -187,217 +302,336 @@ function initChart() {
 
 /* ---------- Renderers ---------- */
 function renderOverview() {
-  const admitted = state.patients.filter((p) => p.status === 'Admitted').length;
-  const critical = state.patients.filter((p) => p.status === 'Critical').length;
+  const critical = state.patients.filter((p) => p.status === 'Critical');
+  const occupied = state.patients.filter((p) => p.status !== 'Discharged').length;
 
   const kpis = [
     { id: 'kpi-total-patients', value: state.patients.length },
-    { id: 'kpi-critical-cases', value: critical },
-    { id: 'kpi-bed-occupancy', value: admitted },
+    { id: 'kpi-critical-cases', value: critical.length },
+    { id: 'kpi-bed-occupancy', value: occupied },
   ];
   kpis.forEach((k) => {
     const el = document.getElementById(k.id);
-    countUp(el, k.value);
+    if (el) countUp(el, k.value);
   });
 
-  const bedTotal = 120;
-  const bedOcc = Math.round((admitted / bedTotal) * 100);
-  document.getElementById('bed-bar').style.width = `${bedOcc}%`;
-  document.getElementById('bed-available-text').textContent = `${bedTotal - admitted} beds`;
+  const criticalNote = document.getElementById('kpi-critical-note');
+  if (criticalNote) {
+    criticalNote.textContent = critical.length
+      ? `${critical.length} needing attention`
+      : 'No critical cases';
+  }
 
-  // Alerts count
-  document.getElementById('kpi-alerts-count').textContent = critical.toString().padStart(2, '0');
+  // Bed occupancy
+  const bedOcc = Math.min(100, Math.round((occupied / BED_TOTAL) * 100));
+  const bedBar = document.getElementById('bed-bar');
+  if (bedBar) bedBar.style.width = `${bedOcc}%`;
+  const bedSub = document.getElementById('bed-occupancy-sub');
+  if (bedSub) bedSub.textContent = `${bedOcc}% of ${BED_TOTAL} beds`;
+  const bedAvailable = document.getElementById('bed-available-text');
+  if (bedAvailable) bedAvailable.textContent = `${Math.max(0, BED_TOTAL - occupied)} beds`;
 
-  // Today's appointments list (right bottom card)
-  const today = new Date().toISOString().slice(0, 10);
-  const todays = state.appointments.filter((a) => dateTimeStr(a.dateTime).startsWith(today));
-  const list = document.getElementById('today-appointments-list');
-  list.innerHTML = todays
-    .map(
-      (a) => `
-      <div class="flex items-center justify-between p-3 rounded-2xl border border-[#E5E7EB] bg-[#F3F4F6]/40 text-sm">
+  // Alerts count + summary
+  const alertsCount = document.getElementById('kpi-alerts-count');
+  if (alertsCount) alertsCount.textContent = String(critical.length).padStart(2, '0');
+
+  const alertsList = document.getElementById('alerts-summary-list');
+  if (alertsList) {
+    if (!critical.length) {
+      alertsList.innerHTML = `
         <div class="flex items-center gap-3">
-          <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
-            <i data-lucide="user" class="w-4 h-4"></i>
-          </div>
-          <div class="flex flex-col leading-none">
-            <div class="text-[#141414] font-medium">${escapeHtml(a.patientName)}</div>
-            <div class="text-[#6B7280] text-[10px]">${escapeHtml(a.doctorName)}</div>
-          </div>
-        </div>
-        <div class="text-right">
-          <div class="text-[#141414] font-medium">${new Date(a.dateTime).toLocaleTimeString(undefined, {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}</div>
-          ${pillHtml(a.status)}
-        </div>
-      </div>
-    `
-    )
-    .join('');
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span class="text-xs text-[#E5E7EB]">All patients stable — no critical alerts.</span>
+        </div>`;
+    } else {
+      const shown = critical.slice(0, 3);
+      const more = critical.length - shown.length;
+      alertsList.innerHTML =
+        shown
+          .map(
+            (p, i) => `
+        <div class="flex items-center gap-3">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#EB6344]" style="opacity:${1 - i * 0.3}"></span>
+          <span class="text-xs text-[#E5E7EB]">${escapeHtml(p.name)}: ${escapeHtml(p.diagnosis)} (${escapeHtml(p.ward)})</span>
+        </div>`
+          )
+          .join('') +
+        (more > 0
+          ? `
+        <div class="flex items-center gap-3">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#EB6344]/30"></span>
+          <span class="text-xs text-[#9CA3AF]">+${more} more critical patient${more > 1 ? 's' : ''}</span>
+        </div>`
+          : '');
+    }
+  }
 
-  // Quick filter pills under greeting
+  // Today's appointments
+  const todays = state.appointments.filter((a) => isToday(a.dateTime));
+  const activeToday = todays.filter((a) => a.status !== 'Cancelled');
+  const upcomingToday = todays.filter((a) => a.status === 'Scheduled' || a.status === 'Pending').length;
+  const completedToday = todays.filter((a) => a.status === 'Completed').length;
+  const todaySub = document.getElementById('today-appointments-sub');
+  if (todaySub) todaySub.innerHTML = `${upcomingToday} scheduled &bull; ${completedToday} completed`;
+
+  const completedPct = activeToday.length
+    ? Math.round((completedToday / activeToday.length) * 100)
+    : 0;
+  const ring = document.getElementById('occupancy-ring');
+  if (ring) ring.setAttribute('stroke-dashoffset', String(97.4 * (1 - completedPct / 100)));
+  const ringLabel = document.getElementById('occupancy-ring-label');
+  if (ringLabel) ringLabel.textContent = `${completedPct}%`;
+
+  const list = document.getElementById('today-appointments-list');
+  if (list) {
+    if (!todays.length) {
+      list.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-state-icon"><i data-lucide="calendar" class="w-5 h-5"></i></div>
+          <div class="text-sm font-semibold text-[#141414]">No appointments today</div>
+          <div class="text-xs text-[#6B7280]">New bookings will appear here.</div>
+        </div>`;
+    } else {
+      list.innerHTML = todays
+        .map((a) => {
+          const d = new Date(a.dateTime);
+          const timeText = Number.isNaN(d.getTime())
+            ? '—'
+            : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+          return `
+          <div class="flex items-center justify-between gap-2 p-3 rounded-2xl border border-[#E5E7EB] bg-[#F3F4F6]/40 text-sm">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
+                <i data-lucide="user" class="w-4 h-4"></i>
+              </div>
+              <div class="flex flex-col leading-none min-w-0">
+                <div class="text-[#141414] font-medium truncate">${escapeHtml(a.patientName)}</div>
+                <div class="text-[#6B7280] text-[10px] truncate mt-1">${escapeHtml(a.doctorName)}</div>
+              </div>
+            </div>
+            <div class="text-right flex-shrink-0">
+              <div class="text-[#141414] font-medium mb-1">${timeText}</div>
+              ${pillHtml(a.status)}
+            </div>
+          </div>`;
+        })
+        .join('');
+    }
+  }
+
+  // Quick filter pills under greeting (clicking opens Patients tab with that filter)
   const filters = document.getElementById('overview-filters');
-  filters.innerHTML = [
-    { label: 'All', active: true },
-    { label: 'Admitted', active: false },
-    { label: 'Critical', active: false },
-    { label: 'Discharged', active: false },
-  ]
-    .map(
-      (f) => `
-      <button class="px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-        f.active ? 'bg-[#141414] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hover:bg-[#E5E7EB]'
-      } active-press">${escapeHtml(f.label)}</button>
-    `
-    )
-    .join('');
+  if (filters) {
+    const filterEl = document.getElementById('patient-status-filter');
+    const activeFilter = filterEl ? filterEl.value : 'all';
+    filters.innerHTML = ['All', 'Admitted', 'Critical', 'Discharged']
+      .map((label) => {
+        const value = label === 'All' ? 'all' : label;
+        const active = value === activeFilter;
+        return `
+        <button type="button" data-filter="${value}" class="px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+          active ? 'bg-[#141414] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hover:bg-[#E5E7EB]'
+        } active-press">${label}</button>`;
+      })
+      .join('');
+  }
 
   if (admissionsChart) admissionsChart.update('none');
-  lucide.createIcons({ container: document.getElementById('overview-section') });
+  refreshIcons();
 }
 
 function renderPatients() {
-  const statusFilter = document.getElementById('patient-status-filter').value;
-  const q = state.search.toLowerCase();
+  const filterEl = document.getElementById('patient-status-filter');
+  const statusFilter = filterEl ? filterEl.value : 'all';
+  const q = state.search.trim().toLowerCase();
 
   const filtered = state.patients.filter((p) => {
-    const match =
-      !q ||
-      p.name.toLowerCase().includes(q) ||
-      p.diagnosis.toLowerCase().includes(q) ||
-      p.ward.toLowerCase().includes(q);
+    const haystack = `${p.name} ${p.diagnosis} ${p.ward} ${p.bed} ${p.status} #${p.id}`.toLowerCase();
+    const match = !q || haystack.includes(q);
     return match && (statusFilter === 'all' || p.status === statusFilter);
   });
 
   const tbody = document.getElementById('patients-table-body');
+  if (!tbody) return;
+
+  if (!filtered.length) {
+    const hasFilters = Boolean(q) || statusFilter !== 'all';
+    const title = state.patients.length ? 'No patients match your search' : 'No patients yet';
+    const subtitle = state.patients.length
+      ? 'Try a different name, diagnosis, ward, or status filter.'
+      : 'Use “+ Add Patient” to admit your first patient.';
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="px-6">
+          <div class="empty-state">
+            <div class="empty-state-icon"><i data-lucide="users" class="w-5 h-5"></i></div>
+            <div class="text-sm font-semibold text-[#141414]">${title}</div>
+            <div class="text-xs text-[#6B7280]">${subtitle}</div>
+            ${
+              hasFilters
+                ? '<button type="button" data-action="clear-filters" class="mt-2 px-4 py-1.5 rounded-full bg-[#141414] text-white text-xs font-medium hover:bg-[#EB6344] transition-colors active-press">Clear filters</button>'
+                : ''
+            }
+          </div>
+        </td>
+      </tr>`;
+    refreshIcons();
+    return;
+  }
+
   tbody.innerHTML = filtered
     .map(
       (p) => `
       <tr class="hover:bg-[#F3F4F6] transition-colors duration-200" data-id="${p.id}">
-        <td class="px-6 py-4">
+        <td class="px-4 sm:px-6 py-4">
           <div class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded-2xl ${avatarClass(p.id - 1)} flex items-center justify-center flex-shrink-0">
-              ${initials(p.name)}
+            <div class="w-9 h-9 rounded-2xl ${avatarClass(p.id - 1)} avatar flex items-center justify-center flex-shrink-0">
+              ${escapeHtml(initials(p.name))}
             </div>
             <div class="flex flex-col leading-none">
-              <div class="text-sm font-semibold text-[#141414]">${escapeHtml(p.name)}</div>
-              <div class="text-xs text-[#6B7280]">ID #${String(p.id).padStart(4, '0')}</div>
+              <div class="text-sm font-semibold text-[#141414] whitespace-nowrap">${escapeHtml(p.name)}</div>
+              <div class="text-xs text-[#6B7280] mt-1">ID #${String(p.id).padStart(4, '0')}</div>
             </div>
           </div>
         </td>
-        <td class="px-6 py-4 text-sm text-[#6B7280]">${p.age}</td>
-        <td class="px-6 py-4 text-sm text-[#6B7280]">${escapeHtml(p.diagnosis)}</td>
-        <td class="px-6 py-4">${pillHtml(p.status)}</td>
-        <td class="px-6 py-4 text-right">
-          <button data-action="discharge" data-id="${p.id}" title="${p.status === 'Discharged' ? 'Re-admit patient' : 'Discharge patient'}" class="icon-btn icon-btn-emerald">
-            <i data-lucide="${p.status === 'Discharged' ? 'clock' : 'check-circle-2'}" class="w-5 h-5"></i>
+        <td class="px-4 sm:px-6 py-4 text-sm text-[#6B7280]">${escapeHtml(p.age)}</td>
+        <td class="px-4 sm:px-6 py-4 text-sm text-[#6B7280]">${escapeHtml(p.diagnosis)}</td>
+        <td class="px-4 sm:px-6 py-4">${pillHtml(p.status)}</td>
+        <td class="px-4 sm:px-6 py-4 text-right whitespace-nowrap">
+          <button type="button" data-action="view" data-id="${p.id}" title="View details" aria-label="View details for ${escapeAttr(p.name)}" class="icon-btn icon-btn-slate">
+            <i data-lucide="eye" class="w-4 h-4"></i>
           </button>
-          <button data-action="delete" data-id="${p.id}" title="Delete record" class="ml-2 icon-btn icon-btn-rose">
-            <i data-lucide="trash-2" class="w-5 h-5"></i>
+          <button type="button" data-action="edit-status" data-id="${p.id}" title="Edit status" aria-label="Edit status for ${escapeAttr(p.name)}" class="ml-2 icon-btn icon-btn-amber">
+            <i data-lucide="pencil" class="w-4 h-4"></i>
+          </button>
+          <button type="button" data-action="delete" data-id="${p.id}" title="Delete record" aria-label="Delete record for ${escapeAttr(p.name)}" class="ml-2 icon-btn icon-btn-rose">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
           </button>
         </td>
-      </tr>
-    `
+      </tr>`
     )
     .join('');
 
-  lucide.createIcons({ container: tbody });
+  refreshIcons();
 }
 
 function renderDoctors() {
   const grid = document.getElementById('doctors-grid');
+  if (!grid) return;
   grid.innerHTML = state.doctors
     .map(
       (d, i) => `
-      <div class="bg-white rounded-3xl border border-[#E5E7EB] shadow-sm p-6 hover-lift transition-all duration-200 flex flex-col">
+      <div class="bg-white rounded-3xl border border-[#E5E7EB] shadow-sm p-6 hover-lift flex flex-col">
         <div class="flex items-center gap-3 mb-4">
-          <div class="w-10 h-10 rounded-2xl ${avatarClass(i)} flex items-center justify-center">
-            ${initials(d.name)}
+          <div class="w-10 h-10 rounded-2xl ${avatarClass(i)} avatar flex items-center justify-center flex-shrink-0">
+            ${escapeHtml(initials(d.name))}
           </div>
-          <div class="flex-1 flex flex-col">
-            <div class="text-base font-semibold text-[#141414]">${escapeHtml(d.name)}</div>
+          <div class="flex-1 flex flex-col min-w-0">
+            <div class="text-base font-semibold text-[#141414] truncate">${escapeHtml(d.name)}</div>
             <div class="chip chip-slate mt-1">${escapeHtml(d.specialty)}</div>
           </div>
         </div>
         <div class="flex-1">
           <div class="text-xs text-[#6B7280] mb-3">${escapeHtml(d.department)}</div>
         </div>
-        <button onclick="toggleDoctorStatus(${d.id})" class="w-full py-3 rounded-xl text-sm font-semibold status-btn status-${d.status.toLowerCase().replace(' ', '-')}" data-status="${escapeHtml(d.status)}">
+        <button type="button" onclick="toggleDoctorStatus(${d.id})" class="w-full py-3 rounded-xl text-sm font-semibold status-btn status-${String(d.status).toLowerCase().replace(/\s+/g, '-')}" data-status="${escapeAttr(d.status)}">
           ${escapeHtml(d.status)}
         </button>
       </div>
     `
     )
     .join('');
+  refreshIcons();
 }
 
 function renderAppointments() {
-  const q = state.search.toLowerCase();
-  const filtered = state.appointments.filter(
-    (a) =>
-      !q ||
-      a.patientName.toLowerCase().includes(q) ||
-      a.doctorName.toLowerCase().includes(q)
-  );
+  const q = state.search.trim().toLowerCase();
+  const filtered = state.appointments.filter((a) => {
+    const haystack = `${a.patientName} ${a.doctorName} ${a.status} #${a.id}`.toLowerCase();
+    return !q || haystack.includes(q);
+  });
 
   const tbody = document.getElementById('appointments-table-body');
-  tbody.innerHTML = filtered
-    .map(
-      (a) => {
-        const dt = new Date(a.dateTime);
-        return `
-        <tr class="hover:bg-[#F3F4F6] transition-colors duration-200" data-id="${a.id}">
-          <td class="px-6 py-4">
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                <i data-lucide="user" class="w-4 h-4"></i>
-              </div>
-              <div class="flex flex-col leading-none">
-                <div class="text-sm font-semibold text-[#141414]">${escapeHtml(a.patientName)}</div>
-                <div class="text-xs text-[#6B7280]">Patient</div>
-              </div>
-            </div>
-          </td>
-          <td class="px-6 py-4">
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
-                <i data-lucide="user" class="w-4 h-4"></i>
-              </div>
-              <div class="flex flex-col leading-none">
-                <div class="text-sm font-semibold text-[#141414]">${escapeHtml(a.doctorName)}</div>
-                <div class="text-xs text-[#6B7280]">Doctor</div>
-              </div>
-            </div>
-          </td>
-          <td class="px-6 py-4 text-sm">
-            <div class="text-[#141414] font-medium">${dt.toLocaleDateString(undefined, {
-              weekday: 'short',
-              month: 'short',
-              day: 'numeric',
-            })}</div>
-            <div class="text-[#6B7280] text-[10px]">${dt.toLocaleTimeString(undefined, {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}</div>
-          </td>
-          <td class="px-6 py-4">${pillHtml(a.status)}</td>
-          <td class="px-6 py-4 text-right">
+  if (!tbody) return;
+
+  if (!filtered.length) {
+    const hasSearch = Boolean(q);
+    const title = state.appointments.length ? 'No appointments match your search' : 'No appointments yet';
+    const subtitle = state.appointments.length
+      ? 'Try a different patient, doctor, or status name.'
+      : 'Use “Book Appointment” to schedule the first one.';
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="px-6">
+          <div class="empty-state">
+            <div class="empty-state-icon"><i data-lucide="calendar" class="w-5 h-5"></i></div>
+            <div class="text-sm font-semibold text-[#141414]">${title}</div>
+            <div class="text-xs text-[#6B7280]">${subtitle}</div>
             ${
-              a.status !== 'Cancelled'
-                ? `<button data-action="cancel" data-id="${a.id}" title="Cancel appointment" class="icon-btn icon-btn-rose">
-                     <i data-lucide="x" class="w-4 h-4"></i>
-                   </button>`
-                : `<span class="text-xs text-[#6B7280]">Cancelled</span>`
+              hasSearch
+                ? '<button type="button" data-action="clear-search" class="mt-2 px-4 py-1.5 rounded-full bg-[#141414] text-white text-xs font-medium hover:bg-[#EB6344] transition-colors active-press">Clear search</button>'
+                : ''
             }
+          </div>
+        </td>
+      </tr>`;
+    refreshIcons();
+    return;
+  }
+
+  tbody.innerHTML = filtered
+    .map((a) => {
+      const dt = new Date(a.dateTime);
+      const valid = !Number.isNaN(dt.getTime());
+      const dateText = valid
+        ? dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+        : '—';
+      const timeText = valid
+        ? dt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+        : 'Invalid date';
+      const statusClass = `status-${String(a.status || 'scheduled').toLowerCase()}`;
+      const statusOptions = ['Scheduled', 'Pending', 'Completed', 'Cancelled']
+        .map((s) => `<option value="${s}"${a.status === s ? ' selected' : ''}>${s}</option>`)
+        .join('');
+      return `
+        <tr class="hover:bg-[#F3F4F6] transition-colors duration-200" data-id="${a.id}">
+          <td class="px-4 sm:px-6 py-4">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
+                <i data-lucide="user" class="w-4 h-4"></i>
+              </div>
+              <div class="flex flex-col leading-none">
+                <div class="text-sm font-semibold text-[#141414] whitespace-nowrap">${escapeHtml(a.patientName)}</div>
+                <div class="text-xs text-[#6B7280] mt-1">ID #${String(a.id).padStart(4, '0')}</div>
+              </div>
+            </div>
           </td>
-        </tr>
-      `;
-      }
-    )
+          <td class="px-4 sm:px-6 py-4">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center flex-shrink-0">
+                <i data-lucide="user" class="w-4 h-4"></i>
+              </div>
+              <div class="flex flex-col leading-none">
+                <div class="text-sm font-semibold text-[#141414] whitespace-nowrap">${escapeHtml(a.doctorName)}</div>
+                <div class="text-xs text-[#6B7280] mt-1">Doctor</div>
+              </div>
+            </div>
+          </td>
+          <td class="px-4 sm:px-6 py-4 text-sm">
+            <div class="text-[#141414] font-medium whitespace-nowrap">${dateText}</div>
+            <div class="text-[#6B7280] text-[10px] mt-1">${timeText}</div>
+          </td>
+          <td class="px-4 sm:px-6 py-4">${pillHtml(a.status)}</td>
+          <td class="px-4 sm:px-6 py-4 text-right">
+            <select data-action="status" data-id="${a.id}" aria-label="Change status for appointment with ${escapeAttr(a.doctorName)}" class="status-select ${statusClass}">
+              ${statusOptions}
+            </select>
+          </td>
+        </tr>`;
+    })
     .join('');
-  lucide.createIcons({ container: tbody });
+
+  refreshIcons();
 }
 
 function renderActive() {
@@ -411,7 +645,7 @@ function renderActive() {
 function showTab(tabId) {
   state.tab = tabId;
 
-  // Pill nav active state
+  // Pill nav active state (desktop + mobile buttons)
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     const isActive = btn.dataset.tab === tabId;
     btn.classList.toggle('bg-[#141414]', isActive);
@@ -429,6 +663,7 @@ function showTab(tabId) {
   });
 
   const activeSec = document.getElementById(`${tabId}-section`);
+  if (!activeSec) return;
   activeSec.classList.remove('hidden');
   activeSec.classList.add('block');
   void activeSec.offsetHeight; // reflow to restart animation
@@ -437,19 +672,79 @@ function showTab(tabId) {
   renderActive();
 }
 
+function openPatientsFiltered(status) {
+  const filter = document.getElementById('patient-status-filter');
+  if (filter) filter.value = status;
+  state.search = '';
+  ['nav-search', 'patient-search'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  showTab('patients');
+}
+
 /* ---------- Patient actions ---------- */
-function dischargePatient(id) {
+function viewPatient(id) {
   const p = state.patients.find((x) => x.id === id);
   if (!p) return;
-  p.status = p.status === 'Discharged' ? 'Admitted' : 'Discharged';
-  showToast(`${p.name} ${p.status === 'Discharged' ? 'discharged' : 're-admitted'}.`, 'success');
-  renderActive();
+  const body = document.getElementById('view-patient-body');
+  if (!body) return;
+
+  const detail = (label, valueHtml) => `
+    <div class="rounded-2xl bg-[#F3F4F6]/70 border border-[#E5E7EB] px-4 py-3">
+      <div class="text-[10px] uppercase tracking-widest text-[#6B7280] font-medium mb-1">${label}</div>
+      <div class="text-sm font-semibold text-[#141414] break-words">${valueHtml}</div>
+    </div>`;
+
+  body.innerHTML = `
+    <div class="flex items-center gap-3 mb-5 pr-10">
+      <div class="w-12 h-12 rounded-2xl ${avatarClass(p.id - 1)} avatar flex items-center justify-center text-base flex-shrink-0">
+        ${escapeHtml(initials(p.name))}
+      </div>
+      <div class="flex flex-col min-w-0">
+        <h3 id="view-patient-title" class="font-jakarta font-bold text-xl text-[#141414] leading-tight break-words">${escapeHtml(p.name)}</h3>
+        <span class="text-xs text-[#6B7280] mt-1">Patient ID #${String(p.id).padStart(4, '0')}</span>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      ${detail('Age', escapeHtml(p.age))}
+      ${detail('Gender', escapeHtml(p.gender))}
+      ${detail('Ward', escapeHtml(p.ward))}
+      ${detail('Bed', escapeHtml(p.bed))}
+      <div class="col-span-2">${detail('Diagnosis', escapeHtml(p.diagnosis))}</div>
+      <div class="col-span-2">${detail('Status', pillHtml(p.status))}</div>
+    </div>
+    <div class="flex justify-end mt-6 pt-5 border-t border-[#E5E7EB]">
+      <button type="button" onclick="closeViewPatientModal()" class="px-5 py-2.5 rounded-xl text-sm font-medium text-white bg-[#141414] hover:bg-[#EB6344] active-press transition-all">Close</button>
+    </div>`;
+
+  document.getElementById('view-patient-modal').classList.add('open');
+  refreshIcons();
+}
+
+function closeViewPatientModal() {
+  document.getElementById('view-patient-modal').classList.remove('open');
+}
+
+function openEditStatusModal(id) {
+  const p = state.patients.find((x) => x.id === id);
+  if (!p) return;
+  document.getElementById('edit-patient-id').value = String(p.id);
+  document.getElementById('edit-status-patient').textContent = `${p.name} • Patient ID #${String(p.id).padStart(4, '0')}`;
+  document.getElementById('edit-status-select').value = p.status;
+  document.getElementById('edit-status-modal').classList.add('open');
+}
+
+function closeEditStatusModal() {
+  document.getElementById('edit-status-modal').classList.remove('open');
 }
 
 function deletePatient(id) {
   const p = state.patients.find((x) => x.id === id);
-  if (!p || !confirm(`Delete the record for ${p.name}?`)) return;
+  if (!p) return;
+  if (!confirm(`Delete the record for ${p.name}? This cannot be undone.`)) return;
   state.patients = state.patients.filter((x) => x.id !== id);
+  saveState();
   showToast(`Record for ${p.name} deleted.`, 'error');
   renderActive();
 }
@@ -461,34 +756,48 @@ function toggleDoctorStatus(id) {
   const order = ['Available', 'In Surgery', 'Off Duty'];
   const next = order[(order.indexOf(d.status) + 1) % order.length];
   d.status = next;
-  showToast(`Dr. ${initials(d.name)} is now ${next}.`, 'info');
+  saveState();
+  showToast(`${d.name} is now ${next}.`, 'info');
   renderActive();
 }
 
 /* ---------- Appointment actions ---------- */
-function cancelAppointment(id) {
+function updateAppointmentStatus(id, status) {
   const a = state.appointments.find((x) => x.id === id);
-  if (!a) return;
-  a.status = 'Cancelled';
-  showToast(`Appointment with Dr. ${initials(a.doctorName)} cancelled.`, 'warn');
+  if (!a || !status || a.status === status) return;
+  a.status = status;
+  saveState();
+  showToast(
+    `Appointment for ${a.patientName} marked ${status}.`,
+    status === 'Cancelled' ? 'warn' : 'success'
+  );
   renderActive();
 }
 
 /* ---------- Global search sync ---------- */
-function syncSearch(value) {
+function syncSearch(value, opts = {}) {
   state.search = value;
-  const els = ['nav-search', 'patient-search'];
-  els.forEach((id) => {
+  ['nav-search', 'patient-search'].forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.value = value;
+    if (el && el.value !== value) el.value = value;
   });
-  renderActive();
+
+  // Typing in the top search bar from Overview/Doctors jumps to Patients
+  // so the query always filters a visible table in real time.
+  if (opts.switchTab && state.tab !== 'patients' && state.tab !== 'appointments') {
+    showTab('patients');
+  } else {
+    renderActive();
+  }
 }
 
 /* ---------- Modals ---------- */
 function openAddPatientModal() {
+  const form = document.getElementById('patient-form');
+  if (form) form.reset();
   document.getElementById('add-patient-modal').classList.add('open');
-  document.getElementById('patient-form').reset();
+  const nameInput = document.getElementById('p-name');
+  if (nameInput) nameInput.focus();
 }
 
 function closeAddPatientModal() {
@@ -498,20 +807,30 @@ function closeAddPatientModal() {
 function openBookModal() {
   const patientSelect = document.getElementById('appt-patient');
   const doctorSelect = document.getElementById('appt-doctor');
+  const form = document.getElementById('appointment-form');
 
-  patientSelect.innerHTML = state.patients
-    .map((p) => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`)
-    .join('');
+  patientSelect.innerHTML =
+    '<option value="">Select patient</option>' +
+    state.patients
+      .map((p) => `<option value="${escapeAttr(p.name)}">${escapeHtml(p.name)}</option>`)
+      .join('');
 
-  doctorSelect.innerHTML = state.doctors
-    .map((d) => `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)}</option>`)
-    .join('');
+  doctorSelect.innerHTML =
+    '<option value="">Select doctor</option>' +
+    state.doctors
+      .map((d) => `<option value="${escapeAttr(d.name)}">${escapeHtml(d.name)} — ${escapeHtml(d.specialty)}</option>`)
+      .join('');
 
+  if (form) form.reset();
   document.getElementById('book-modal').classList.add('open');
 }
 
 function closeBookModal() {
   document.getElementById('book-modal').classList.remove('open');
+}
+
+function closeAllModals() {
+  document.querySelectorAll('.modal-backdrop.open').forEach((el) => el.classList.remove('open'));
 }
 
 /* ---------- Toasts ---------- */
@@ -524,74 +843,111 @@ const TOAST_STYLE = {
 
 function showToast(message, type = 'success') {
   const container = document.getElementById('toast-container');
+  if (!container) return;
   const style = TOAST_STYLE[type] || TOAST_STYLE.success;
 
   const el = document.createElement('div');
-  el.className = `toast toast-dark rounded-xl shadow-lg border border-white/10 flex items-center gap-3 px-4 py-3`;
+  el.className = `toast toast-dark toast-${type}`;
+  el.setAttribute('role', 'status');
   el.innerHTML = `
     <i data-lucide="${style.icon}" class="w-5 h-5 shrink-0"></i>
     <div class="text-sm font-medium">${escapeHtml(message)}</div>
   `;
 
   container.appendChild(el);
-  lucide.createIcons({ container: el });
+  refreshIcons();
 
   requestAnimationFrame(() => el.classList.add('show'));
 
   setTimeout(() => {
     el.classList.add('hide');
-    el.addEventListener(
-      'transitionend',
-      () => el.remove(),
-      { once: true }
-    );
+    let removed = false;
+    const remove = () => {
+      if (removed) return;
+      removed = true;
+      el.remove();
+    };
+    el.addEventListener('transitionend', remove, { once: true });
+    setTimeout(remove, 400);
   }, 3000);
 }
 
 /* ---------- Form submissions ---------- */
 document.getElementById('patient-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const form = e.target;
-  const name = form['p-name'].value.trim();
-  const age = form['p-age'].value.trim();
-  const gender = form['p-gender'].value;
-  const diagnosis = form['p-diagnosis'].value.trim();
-  const ward = form['p-ward'].value.trim();
-  const bed = form['p-bed'].value.trim();
-  const status = form['p-status'].value;
 
-  if (!name || !age || !gender || !diagnosis || !ward || !bed || !status) {
+  const name = document.getElementById('p-name').value.trim();
+  const ageRaw = document.getElementById('p-age').value.trim();
+  const gender = document.getElementById('p-gender').value;
+  const diagnosis = document.getElementById('p-diagnosis').value.trim();
+  const ward = document.getElementById('p-ward').value.trim();
+  const bed = document.getElementById('p-bed').value.trim();
+  const status = document.getElementById('p-status').value;
+
+  if (!name || ageRaw === '' || !gender || !diagnosis || !ward || !bed || !status) {
     showToast('Please fill in all fields before saving.', 'error');
+    return;
+  }
+
+  const age = Number(ageRaw);
+  if (!Number.isFinite(age) || age < 0 || age > 150) {
+    showToast('Please enter a valid age between 0 and 150.', 'error');
     return;
   }
 
   const patient = {
     id: state.ids.patient++,
     name,
-    age: Number(age),
+    age,
     gender,
     diagnosis,
     ward,
     bed,
     status,
   };
+
   state.patients.unshift(patient);
+  saveState();
   closeAddPatientModal();
-  form.reset();
+  document.getElementById('patient-form').reset();
   showToast(`Patient ${name} added successfully.`, 'success');
+  renderActive();
+});
+
+document.getElementById('edit-status-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const id = Number(document.getElementById('edit-patient-id').value);
+  const status = document.getElementById('edit-status-select').value;
+  const p = state.patients.find((x) => x.id === id);
+  if (!p) {
+    closeEditStatusModal();
+    return;
+  }
+  if (p.status === status) {
+    closeEditStatusModal();
+    return;
+  }
+  p.status = status;
+  saveState();
+  closeEditStatusModal();
+  showToast(`${p.name} marked as ${status}.`, status === 'Critical' ? 'warn' : 'success');
   renderActive();
 });
 
 document.getElementById('appointment-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const form = e.target;
-  const patientName = form['appt-patient'].value;
-  const doctorName = form['appt-doctor'].value;
-  const dateTime = form['appt-date-time'].value;
-  const status = form['appt-status'].value;
 
-  if (!patientName || !doctorName || !dateTime) {
+  const patientName = document.getElementById('appt-patient').value;
+  const doctorName = document.getElementById('appt-doctor').value;
+  const dateTime = document.getElementById('appt-date-time').value;
+  const status = document.getElementById('appt-status').value;
+
+  if (!patientName || !doctorName || !dateTime || !status) {
     showToast('Please complete all fields before booking.', 'error');
+    return;
+  }
+  if (!isValidDate(dateTime)) {
+    showToast('Please pick a valid date and time.', 'error');
     return;
   }
 
@@ -602,68 +958,100 @@ document.getElementById('appointment-form').addEventListener('submit', (e) => {
     dateTime,
     status,
   };
+
   state.appointments.unshift(appointment);
+  saveState();
   closeBookModal();
-  form.reset();
-  showToast(`Appointment booked with Dr. ${initials(doctorName)}.`, 'success');
+  document.getElementById('appointment-form').reset();
+  showToast(`Appointment booked with ${doctorName}.`, 'success');
   renderActive();
 });
 
 /* ---------- Event wiring ---------- */
 function wireEvents() {
-  // Top pill navigation
+  // Top and mobile pill navigation
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => showTab(btn.dataset.tab));
   });
 
-  // Search sync
-  document.getElementById('nav-search').addEventListener('input', (e) => syncSearch(e.target.value));
-  document.getElementById('patient-search').addEventListener('input', (e) => syncSearch(e.target.value));
+  // Search sync (top bar switches to a filterable table when needed)
+  document.getElementById('nav-search').addEventListener('input', (e) => {
+    syncSearch(e.target.value, { switchTab: true });
+  });
+  document.getElementById('patient-search').addEventListener('input', (e) => {
+    syncSearch(e.target.value);
+  });
 
   // Patient status filter
   document.getElementById('patient-status-filter').addEventListener('change', () => renderActive());
+
+  // Overview quick filter pills
+  document.getElementById('overview-filters').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-filter]');
+    if (!btn) return;
+    openPatientsFiltered(btn.dataset.filter);
+  });
 
   // Patient table actions (delegated)
   document.getElementById('patients-table-body').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
     const id = Number(btn.dataset.id);
-    if (btn.dataset.action === 'discharge') dischargePatient(id);
-    if (btn.dataset.action === 'delete') deletePatient(id);
+    const action = btn.dataset.action;
+    if (action === 'view') viewPatient(id);
+    if (action === 'edit-status') openEditStatusModal(id);
+    if (action === 'delete') deletePatient(id);
+    if (action === 'clear-filters') {
+      const filter = document.getElementById('patient-status-filter');
+      if (filter) filter.value = 'all';
+      syncSearch('');
+    }
   });
 
   // Appointment table actions (delegated)
+  document.getElementById('appointments-table-body').addEventListener('change', (e) => {
+    const sel = e.target.closest('select[data-action="status"]');
+    if (!sel) return;
+    updateAppointmentStatus(Number(sel.dataset.id), sel.value);
+  });
+
   document.getElementById('appointments-table-body').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-action]');
+    const btn = e.target.closest('button[data-action="clear-search"]');
     if (!btn) return;
-    const id = Number(btn.dataset.id);
-    if (btn.dataset.action === 'cancel') cancelAppointment(id);
+    syncSearch('');
   });
 
   // Close modals on Escape
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeAddPatientModal();
-      closeBookModal();
-    }
+    if (e.key === 'Escape') closeAllModals();
   });
 
   // Close modals on backdrop click
-  ['add-patient-modal', 'book-modal'].forEach((id) => {
+  ['add-patient-modal', 'book-modal', 'view-patient-modal', 'edit-status-modal'].forEach((id) => {
     const el = document.getElementById(id);
+    if (!el) return;
     el.addEventListener('click', (e) => {
       if (e.target === el) el.classList.remove('open');
     });
   });
+
 }
 
 /* ---------- Init ---------- */
 function init() {
-  initMockData();
-  lucide.createIcons();
+  if (!loadState()) {
+    initMockData();
+    saveState();
+  }
+  normalizeIds();
+  refreshIcons();
   wireEvents();
   initChart();
   showTab('overview');
 }
 
-document.addEventListener('DOMContentLoaded', init);
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}

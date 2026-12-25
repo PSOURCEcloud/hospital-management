@@ -26,6 +26,7 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
+  overflow-x: hidden;
   background: var(--bg);
   color: var(--ink);
   font-family: 'Inter', sans-serif;
@@ -52,16 +53,148 @@ body {
 
 /* ---------- Hover lift & active press ---------- */
 .hover-lift {
-  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
 }
 
 .hover-lift:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 24px 48px -12px rgba(20, 20, 20, 0.08);
+  transform: translateY(-3px);
+  box-shadow: 0 24px 48px -12px rgba(20, 20, 20, 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover-lift,
+  .hover-lift:hover {
+    transform: none;
+    transition: none;
+  }
+  .animate-fade-slide-up {
+    animation: none;
+  }
 }
 
 .active-press:active {
   transform: scale(0.98);
+}
+
+/* ---------- Hidden scrollbar for horizontal mobile nav ---------- */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* ---------- Chips (specialty tags) ---------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.chip-slate {
+  background-color: #F1F5F9;
+  color: #475569;
+  border-color: #E2E8F0;
+}
+
+/* ---------- Icon action buttons ---------- */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.75rem;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 150ms ease, box-shadow 180ms ease;
+}
+
+.icon-btn:hover {
+  box-shadow: 0 6px 14px -6px rgba(20, 20, 20, 0.16);
+}
+
+.icon-btn:active {
+  transform: scale(0.93);
+}
+
+.icon-btn:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+
+.icon-btn-emerald { background-color: #F0FDF4; border-color: #BBF7D0; color: #15803D; }
+.icon-btn-emerald:hover { background-color: #DCFCE7; }
+
+.icon-btn-rose { background-color: #FFF1F2; border-color: #FECACA; color: #BE123C; }
+.icon-btn-rose:hover { background-color: #FFE4E6; }
+
+.icon-btn-amber { background-color: #FFFBEB; border-color: #FDE68A; color: #B45309; }
+.icon-btn-amber:hover { background-color: #FEF3C7; }
+
+.icon-btn-slate { background-color: #F8FAFC; border-color: #E2E8F0; color: #475569; }
+.icon-btn-slate:hover { background-color: #F1F5F9; }
+
+/* ---------- Appointment status select (pill-style toggle) ---------- */
+.status-select {
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  padding: 0.4rem 1.85rem 0.4rem 0.8rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  outline: none;
+  background-repeat: no-repeat;
+  background-position: right 0.55rem center;
+  background-size: 12px 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  transition: box-shadow 180ms ease, filter 180ms ease;
+}
+
+.status-select:hover {
+  filter: brightness(0.97);
+}
+
+.status-select:focus-visible {
+  box-shadow: 0 0 0 3px rgba(235, 99, 68, 0.25);
+}
+
+.status-select.status-scheduled { border-color: #FED7AA; background-color: #FFF4ED; color: #C2410C; }
+.status-select.status-pending   { border-color: #FDE68A; background-color: #FFFBEB; color: #B45309; }
+.status-select.status-completed { border-color: #BBF7D0; background-color: #F0FDF4; color: #15803D; }
+.status-select.status-cancelled { border-color: #FECACA; background-color: #FFF1F2; color: #BE123C; }
+
+/* ---------- Empty states ---------- */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 2.5rem 1rem;
+  text-align: center;
+}
+
+.empty-state-icon {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 1rem;
+  background-color: #F3F4F6;
+  color: #6B7280;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.25rem;
 }
 
 /* ---------- Status pills ---------- */
@@ -147,6 +280,7 @@ body {
 }
 
 .modal-content {
+  position: relative;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 1.5rem;
@@ -156,13 +290,13 @@ body {
   max-height: 90vh;
   overflow-y: auto;
   opacity: 0;
-  transform: scale(0.94);
-  transition: opacity 200ms ease, transform 200ms ease;
+  transform: translateY(10px) scale(0.95);
+  transition: opacity 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .modal-backdrop.open .modal-content {
   opacity: 1;
-  transform: scale(1);
+  transform: translateY(0) scale(1);
 }
 
 /* ---------- Toasts: dark pill, bottom-right, fade out after 3s ---------- */
@@ -174,7 +308,22 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  pointer-events: auto;
+  pointer-events: none;
+  max-width: calc(100vw - 3rem);
+}
+
+@media (max-width: 640px) {
+  #toast-container {
+    left: 1rem;
+    right: 1rem;
+    bottom: 1rem;
+    max-width: none;
+  }
+  .toast {
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+  }
 }
 
 .toast {
@@ -199,6 +348,10 @@ body {
 .toast.show { opacity: 1; transform: translateY(0); }
 .toast.hide { opacity: 0; transform: translateY(10px); }
 .toast-dark { background: #141414; }
+.toast-success i { color: #34D399; }
+.toast-info i { color: #93C5FD; }
+.toast-warn i { color: #FBBF24; }
+.toast-error i { color: #FB7185; }
 
 /* ---------- Custom scrollbar ---------- */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
