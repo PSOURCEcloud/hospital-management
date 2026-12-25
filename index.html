@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CarePulse — Hospital Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-[#F3F4F6] text-[#141414] font-sans antialiased selection:bg-[#EB6344] selection:text-white">
+
+  <!-- ============================ TOP NAVIGATION ============================ -->
+  <header class="fixed top-0 left-0 right-0 z-40 bg-white/70 backdrop-blur-md border-b border-[#E5E7EB]">
+    <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+      <!-- Logo + name -->
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="w-9 h-9 rounded-2xl bg-[#EB6344] flex items-center justify-center shadow-lg shadow-[#EB6344]/35">
+          <i data-lucide="hospital" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="hidden sm:flex flex-col">
+          <div class="font-jakarta font-bold text-lg tracking-tight text-[#141414]">CarePulse</div>
+          <div class="text-[11px] text-[#6B7280] leading-none">Hospital Management</div>
+        </div>
+      </div>
+
+      <!-- Centered pill navigation -->
+      <nav class="hidden md:flex items-center gap-1">
+        <button data-tab="overview" class="tab-pill active bg-[#141414] text-white px-5 py-2 rounded-full text-sm font-medium shadow-sm active-press">
+          Overview
+        </button>
+        <button data-tab="patients" class="tab-pill text-[#141414] px-5 py-2 rounded-full text-sm font-medium hover:bg-[#141414]/5 transition-colors active-press">
+          Patients
+        </button>
+        <button data-tab="doctors" class="tab-pill text-[#141414] px-5 py-2 rounded-full text-sm font-medium hover:bg-[#141414]/5 transition-colors active-press">
+          Doctors
+        </button>
+        <button data-tab="appointments" class="tab-pill text-[#141414] px-5 py-2 rounded-full text-sm font-medium hover:bg-[#141414]/5 transition-colors active-press">
+          Appointments
+        </button>
+      </nav>
+
+      <!-- Right: search, bell, add patient, avatar -->
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="relative hidden sm:block">
+          <i data-lucide="search" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6B7280] w-4 h-4"></i>
+          <input type="text" id="nav-search" placeholder="Search patients…" class="pl-9 pr-3 py-1.5 rounded-full bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all w-48">
+        </div>
+        <button class="p-2 rounded-full bg-[#F3F4F6] text-[#6B7280] hover:text-[#EB6344] transition-colors active-press" title="Notifications">
+          <i data-lucide="bell" class="w-5 h-5"></i>
+        </button>
+        <button class="px-4 py-1.5 rounded-full bg-[#EB6344] text-white text-xs font-medium shadow-lg shadow-[#EB6344]/35 hover:bg-[#D95335] active-press transition-all">
+          + Add Patient
+        </button>
+        <div class="flex items-center gap-2">
+          <div class="w-9 h-9 rounded-full bg-[#EB6344] flex items-center justify-center text-white font-jakarta font-bold text-sm shadow-lg shadow-[#EB6344]/35 border border-white">
+            DP
+          </div>
+          <span class="hidden sm:block text-sm font-semibold text-[#141414]">Dr. Pranav</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============================ MAIN CONTENT ============================ -->
+  <main class="pt-28 pb-12 px-6 lg:px-12 max-w-7xl mx-auto">
+
+    <!-- Greeting Row -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+      <div>
+        <h1 class="font-jakarta font-bold text-2xl text-[#141414] leading-tight">Good afternoon, Dr. Pranav</h1>
+        <p class="text-[#6B7280] text-sm mt-1">Here's today at a glance.</p>
+      </div>
+      <div class="flex gap-2" id="overview-filters">
+        <!-- Quick filter pills injected by JS -->
+      </div>
+    </div>
+
+    <!-- ============================ OVERVIEW (BENTO GRID) ============================ -->
+    <section id="overview-section" class="tab-section block animate-fade-slide-up">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-6">
+
+        <!-- LEFT COLUMN: 8 cols desktop -->
+        <div class="lg:col-span-8 flex flex-col gap-6">
+
+          <!-- KPI Row: 3 Bento boxes -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
+            <!-- KPI 1: Total Patients (white) -->
+            <div class="bg-white rounded-3xl border border-[#E5E7EB] shadow-sm p-6 hover-lift transition-all duration-200">
+              <div class="flex items-start justify-between mb-3">
+                <div class="w-10 h-10 rounded-2xl bg-[#EB6344]/10 flex items-center justify-center text-[#EB6344]">
+                  <i data-lucide="users" class="w-5 h-5"></i>
+                </div>
+                <div class="text-[10px] uppercase tracking-widest text-[#6B7280] font-medium">Total Patients</div>
+              </div>
+              <div id="kpi-total-patients" class="text-3xl font-jakarta font-bold text-[#141414]" data-last="0">0</div>
+              <div class="mt-2 flex items-center gap-1 text-xs text-[#059669]">
+                <i data-lucide="trending-up" class="w-3 h-3"></i>
+                <span>+12% vs last week</span>
+              </div>
+              <svg class="w-full h-4 mt-3 text-[#EB6344]/30" viewBox="0 0 100 20" fill="none">
+                <path d="M5 14 Q20 4 35 16 T55 8 T75 15 T95 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+
+            <!-- KPI 2: Critical / Urgent (solid coral-orange) -->
+            <div class="bg-[#EB6344] rounded-3xl p-6 shadow-lg shadow-[#EB6344]/35 hover-lift transition-all duration-200 text-white relative overflow-hidden">
+              <div class="absolute top-6 right-6 opacity-15">
+                <i data-lucide="heart-pulse" class="w-8 h-8 text-white"></i>
+              </div>
+              <div class="text-[10px] uppercase tracking-widest text-[#FCA5A5] font-medium mb-1">Critical / Urgent Cases</div>
+              <div id="kpi-critical-cases" class="text-4xl font-jakarta font-bold" data-last="0">0</div>
+              <div class="mt-2 flex items-center gap-1 text-xs text-[#FECACA]">
+                <i data-lucide="alert-triangle" class="w-3 h-3"></i>
+                <span>3 needing attention</span>
+              </div>
+            </div>
+
+            <!-- KPI 3: Bed Occupancy (white + segmented coral bar) -->
+            <div class="bg-white rounded-3xl border border-[#E5E7EB] shadow-sm p-6 hover-lift transition-all duration-200">
+              <div class="flex items-start justify-between mb-3">
+                <div class="w-10 h-10 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-500">
+                  <i data-lucide="bed" class="w-5 h-5"></i>
+                </div>
+                <div class="text-[10px] uppercase tracking-widest text-[#6B7280] font-medium">Bed Occupancy</div>
+              </div>
+              <div id="kpi-bed-occupancy" class="text-3xl font-jakarta font-bold text-[#141414]" data-last="0">0</div>
+              <div class="text-xs text-[#6B7280] mt-1">85% of 120 beds</div>
+              <div class="mt-3 h-2 w-full bg-[#F3F4F6] rounded-full overflow-hidden border border-transparent">
+                <div id="bed-bar" class="h-full bg-[#EB6344] rounded-full transition-all duration-1000" style="width: 85%"></div>
+              </div>
+              <div class="mt-2 flex justify-between text-[10px] text-[#6B7280]">
+                <span>Available</span>
+                <span id="bed-available-text">18 beds</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Left Bottom: Large Chart Bento Card -->
+          <div class="bg-white rounded-3xl border border-[#E5E7EB] shadow-sm p-6 flex-1 min-h-[360px]">
+            <div class="flex items-center gap-2 mb-6">
+              <i data-lucide="activity" class="w-5 h-5 text-[#EB6344]"></i>
+              <h3 class="font-semibold text-[#141414] font-jakarta">Patient Admissions</h3>
+            </div>
+            <div class="h-[300px] w-full">
+              <canvas id="admissions-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: 4 cols desktop -->
+        <div class="lg:col-span-4 flex flex-col gap-6">
+
+          <!-- Right Top: Featured Dark Charcoal Card -->
+          <div class="bg-[#141414] rounded-3xl p-6 text-white shadow-lg relative overflow-hidden min-h-[210px] flex flex-col justify-between">
+            <div>
+              <div class="flex items-center gap-2 mb-4">
+                <div class="w-8 h-8 rounded-xl bg-[#EB6344]/20 flex items-center justify-center">
+                  <i data-lucide="alert-circle" class="w-4 h-4 text-[#EB6344]"></i>
+                </div>
+                <h3 class="font-semibold text-[#141414] font-jakarta">Daily Alerts &amp; Summary</h3>
+              </div>
+              <div class="text-6xl font-jakarta font-bold tracking-tight" id="kpi-alerts-count">03</div>
+              <p class="text-[#9CA3AF] text-xs mt-2">Alerts requiring your attention today</p>
+            </div>
+            <div class="mt-6 pt-6 border-t border-white/10 space-y-2">
+              <div class="flex items-center gap-3">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#EB6344] shadow-sm"></span>
+                <span class="text-xs text-[#E5E7EB]">2 critical patients in ER</span>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#EB6344]/60"></span>
+                <span class="text-xs text-[#E5E7EB]">Surgery Room 3: delayed 20 min</span>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#EB6344]/30"></span>
+                <span class="text-xs text-[#E5E7EB]">Dr. Wilson: now available</span>
+              </div>
+            </div>
+            <button class="mt-6 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-[#141414] text-xs font-medium shadow-sm hover:bg-[#EB6344] hover:text-white transition-colors active-press">
+              Review All
+              <i data-lucide="arrow-right" class="w-3 h-3"></i>
+            </button>
+          </div>
+
+          <!-- Right Bottom: Today's Appointments / Occupancy Ring -->
+          <div class="bg-white rounded-3xl border border-[#E5E7EB] shadow-sm p-6 flex-1 min-h-[210px]">
+            <div class="flex items-center justify-between mb-5">
+              <div>
+                <h3 class="font-semibold text-[#141414] font-jakarta">Today's Appointments</h3>
+                <p class="text-[#6B7280] text-xs">5 scheduled &bull; 2 completed</p>
+              </div>
+              <div class="w-20 h-20 rounded-full bg-[#F3F4F6] flex items-center justify-center relative">
+                <svg class="w-14 h-14 transform -rotate-90" viewBox="0 0 36 36">
+                  <circle cx="18" cy="18" r="15.5" stroke="#E5E7EB" stroke-width="3" fill="none"></circle>
+                  <circle id="occupancy-ring" cx="18" cy="18" r="15.5" stroke="#EB6344" stroke-width="3" fill="none" stroke-dasharray="97.4" stroke-dashoffset="31" class="transition-all duration-1000"></circle>
+                </svg>
+                <div class="absolute inset-0 flex items-center justify-center">
+                  <span class="font-jakarta font-bold text-[#141414]">68%</span>
+                </div>
+              </div>
+            </div>
+            <div class="space-y-3" id="today-appointments-list">
+              <!-- populated by JS -->
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ============================ PATIENTS ============================ -->
+    <section id="patients-section" class="tab-section hidden animate-fade-slide-up">
+      <div class="bg-white rounded-3xl border border-[#E5E7EB] shadow-sm p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+          <div class="relative w-full lg:w-96">
+            <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280] w-4 h-4"></i>
+            <input type="text" id="patient-search" placeholder="Search patients…" class="w-full pl-9 pr-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+          </div>
+          <select id="patient-status-filter" class="bg-[#F3F4F6] border border-transparent rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm w-full md:w-64">
+            <option value="all">All Statuses</option>
+            <option value="Admitted">Admitted</option>
+            <option value="Critical">Critical</option>
+            <option value="Discharged">Discharged</option>
+          </select>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-y border-[#E5E7EB]">
+            <thead>
+              <tr class="bg-[#F3F4F6]/60 backdrop-blur-sm sticky top-0 z-10">
+                <th class="px-6 py-4 text-left text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Patient</th>
+                <th class="px-6 py-4 text-left text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Age</th>
+                <th class="px-6 py-4 text-left text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Diagnosis</th>
+                <th class="px-6 py-4 text-left text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Status</th>
+                <th class="px-6 py-4 text-right text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="patients-table-body" class="divide-y divide-[#E5E7EB]">
+              <!-- populated by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ DOCTORS ============================ -->
+    <section id="doctors-section" class="tab-section hidden animate-fade-slide-up">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6" id="doctors-grid">
+        <!-- populated by JS -->
+      </div>
+    </section>
+
+    <!-- ============================ APPOINTMENTS ============================ -->
+    <section id="appointments-section" class="tab-section hidden animate-fade-slide-up">
+      <div class="bg-white rounded-3xl border border-[#E5E7EB] shadow-sm p-6">
+        <div class="flex items-center justify-between mb-6">
+          <h3 class="font-jakarta font-bold text-lg text-[#141414]">Upcoming Appointments</h3>
+          <button onclick="openBookModal()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#141414] text-white text-sm font-medium shadow-lg hover:bg-[#EB6344] transition-colors active-press">
+            <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+            Book Appointment
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-y border-[#E5E7EB]">
+            <thead>
+              <tr class="bg-[#F3F4F6]/60 backdrop-blur-sm sticky top-0 z-10">
+                <th class="px-6 py-4 text-left text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Patient</th>
+                <th class="px-6 py-4 text-left text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Doctor</th>
+                <th class="px-6 py-4 text-left text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Date &amp; Time</th>
+                <th class="px-6 py-4 text-left text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Status</th>
+                <th class="px-6 py-4 text-right text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="appointments-table-body" class="divide-y divide-[#E5E7EB]">
+              <!-- populated by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ============================ MODALS ============================ -->
+  <div id="add-patient-modal" class="modal-backdrop">
+    <div class="modal-content p-6 mx-auto max-w-md">
+      <button onclick="closeAddPatientModal()" class="absolute right-4 top-4 w-9 h-9 rounded-full bg-[#F3F4F6] text-[#6B7280] flex items-center justify-center hover:bg-[#E5E7EB] active-press transition-colors" title="Close">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <h3 class="font-jakarta font-bold text-xl text-[#141414] mb-1">Add New Patient</h3>
+      <p class="text-[#6B7280] text-sm mb-6">Enter the patient's admission details below.</p>
+      <form id="patient-form" class="space-y-3">
+        <input type="text" id="p-name" placeholder="Full name" required class="w-full px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+        <div class="grid grid-cols-2 gap-3">
+          <input type="number" id="p-age" placeholder="Age" min="0" required class="px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+          <select id="p-gender" required class="px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+            <option value="">Select gender</option>
+            <option>Male</option>
+            <option>Female</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <input type="text" id="p-diagnosis" placeholder="Diagnosis" required class="w-full px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+        <div class="grid grid-cols-2 gap-3">
+          <input type="text" id="p-ward" placeholder="Ward" required class="px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+          <input type="text" id="p-bed" placeholder="Bed number" required class="px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+        </div>
+        <select id="p-status" required class="w-full px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+          <option value="Admitted">Admitted</option>
+          <option value="Critical">Critical</option>
+          <option value="Discharged">Discharged</option>
+        </select>
+        <div class="flex justify-end gap-3 mt-8 pt-6 border-t border-[#E5E7EB]">
+          <button type="button" onclick="closeAddPatientModal()" class="px-5 py-2.5 rounded-xl text-sm font-medium text-[#6B7280] bg-white border border-[#E5E7EB] hover:bg-[#F3F4F6] active-press transition-all">Cancel</button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-medium text-white bg-[#EB6344] shadow-lg shadow-[#EB6344]/30 hover:bg-[#D95335] active-press transition-all">Save Patient</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="book-modal" class="modal-backdrop">
+    <div class="modal-content p-6 mx-auto max-w-md">
+      <button onclick="closeBookModal()" class="absolute right-4 top-4 w-9 h-9 rounded-full bg-[#F3F4F6] text-[#6B7280] flex items-center justify-center hover:bg-[#E5E7EB] active-press transition-colors" title="Close">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <h3 class="font-jakarta font-bold text-xl text-[#141414] mb-1">Book Appointment</h3>
+      <p class="text-[#6B7280] text-sm mb-6">Schedule a new appointment with one of our doctors.</p>
+      <form id="appointment-form" class="space-y-3">
+        <select id="appt-patient" required class="w-full px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+          <option value="">Select patient</option>
+        </select>
+        <select id="appt-doctor" required class="w-full px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+          <option value="">Select doctor</option>
+        </select>
+        <input type="datetime-local" id="appt-date-time" required class="w-full px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+        <select id="appt-status" required class="w-full px-4 py-2.5 rounded-xl bg-[#F3F4F6] border border-transparent text-sm focus:ring-2 focus:ring-[#EB6344] focus:bg-white outline-none transition-all shadow-sm">
+          <option value="Scheduled">Scheduled</option>
+          <option value="Pending">Pending</option>
+          <option value="Completed">Completed</option>
+          <option value="Cancelled">Cancelled</option>
+        </select>
+        <div class="flex justify-end gap-3 mt-8 pt-6 border-t border-[#E5E7EB]">
+          <button type="button" onclick="closeBookModal()" class="px-5 py-2.5 rounded-xl text-sm font-medium text-[#6B7280] bg-white border border-[#E5E7EB] hover:bg-[#F3F4F6] active-press transition-all">Cancel</button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-medium text-white bg-[#141414] shadow-lg hover:bg-[#EB6344] active-press transition-all">Book Appointment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============================ TOASTS ============================ -->
+  <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
